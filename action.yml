@@ -30,10 +30,16 @@ runs:
         python-version: "3.11"
     - name: Install QuantumShield
       shell: bash
-      run: pip install "git+https://github.com/komarapujordanephraim-creator/quantumshield@main"
+      # Install the exact version this action was pinned to (uses: ...@<tag or sha>), not a moving branch.
+      run: pip install "${{ github.action_path }}"
     - name: Run QuantumShield
       shell: bash
-      run: python -m quantumshield scan "${{ inputs.path }}" --sarif "${{ inputs.sarif-file }}" --fail-on "${{ inputs.fail-on }}"
+      # Inputs are passed as environment variables so they can't inject shell commands.
+      env:
+        QS_PATH: ${{ inputs.path }}
+        QS_SARIF: ${{ inputs.sarif-file }}
+        QS_FAIL_ON: ${{ inputs.fail-on }}
+      run: python -m quantumshield scan "$QS_PATH" --sarif "$QS_SARIF" --fail-on "$QS_FAIL_ON"
     - name: Upload SARIF to code scanning
       if: ${{ always() && inputs.upload-sarif == 'true' }}
       uses: github/codeql-action/upload-sarif@v3
