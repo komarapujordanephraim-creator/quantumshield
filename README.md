@@ -70,6 +70,7 @@ Inputs: `path` (default `.`), `fail-on` (`critical`/`high`/`medium`/`low`/`none`
 | `--format json` | Print machine-readable JSON |
 | `--format sarif` / `--sarif FILE` | SARIF 2.1.0 for GitHub code scanning |
 | `--exclude NAME` | Skip a directory or relative path (repeatable) |
+| `--include-tests` | Also scan test files and fixtures (skipped by default since v0.6: they often hold dummy keys on purpose) |
 | `--fail-on LEVEL` | Exit code 1 if a finding at this level or higher exists (`critical`, `high`, `medium`, `low`, `none`). Default `high` |
 
 Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` usage error.
@@ -90,7 +91,9 @@ Suppress a line you have reviewed by adding `quantumshield: ignore` in a comment
 | QS008 | MD5 / SHA-1 | medium | classical |
 | QS009 | Key size 512/768/1024 | high | classical |
 | QS010 | SSLv2/v3, TLS 1.0/1.1 | medium | classical |
-| QS011 | Private key committed to source | critical | classical |
+| QS011 | Private key committed to source (in code, only when real key data follows the marker) | critical | classical |
+| QS019 | TLS certificate verification disabled | high | classical |
+| QS020 | Hard-coded API key, token or credential (value masked in output) | critical | classical |
 | QS100 | Post-quantum algorithm referenced | info | pqc |
 | QS012 | RSA in TLS suites, signature schemes, key types, OIDs | high | quantum |
 | QS013 | Finite-field Diffie-Hellman (suites, groups, IKE, SSH) | high | quantum |
@@ -100,6 +103,12 @@ Suppress a line you have reviewed by adding `quantumshield: ignore` in a comment
 | QS017 | DES, 3DES, RC4, RC2, MD4, SHA-1, MD5 by name | medium | classical |
 | QS018 | Algorithm inside a PEM block (generic labels decoded) | high | quantum |
 | QS101 | Post-quantum OIDs, LMS / XMSS, ML_KEM-style names | info | pqc |
+
+### New in v0.6
+- **QS019** flags disabled TLS certificate checks (`verify=False`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `ssl.CERT_NONE`, `NODE_TLS_REJECT_UNAUTHORIZED=0` and similar).
+- **QS020** flags hard-coded credentials: known token formats, `api_key = "..."` style assignments and connection strings with a password. Placeholders and environment references are ignored, and the value is masked in every report.
+- **QS011** no longer fires on prefix checks, error messages or dummy fixtures that mention `-----BEGIN PRIVATE KEY-----` without key data. Dedicated key files (`.pem`, `.key`, `id_rsa` ...) are still always reported.
+- Test files and fixtures are skipped by default and counted in the summary; use `--include-tests` to scan them.
 
 ### New in v0.2: dependency-level discovery
 
