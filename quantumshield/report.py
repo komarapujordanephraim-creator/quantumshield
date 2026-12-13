@@ -66,7 +66,9 @@ def text_report(result: ScanResult, color: bool = False) -> str:
     out = []
     out.append(c("bold", f"QuantumShield {__version__}"))
     out.append(f"Scanned: {result.root}")
-    out.append(f"Files scanned: {result.files_scanned}   Skipped: {result.files_skipped}")
+    out.append(f"Files scanned: {result.files_scanned}   Skipped: {result.files_skipped}"
+               + (f"   Test files skipped: {result.test_files_skipped} (use --include-tests)"
+                  if getattr(result, "test_files_skipped", 0) else ""))
     out.append("")
     out.append(c("bold", f"Verdict: {summary['verdict']}"))
     sev = summary["by_severity"]
