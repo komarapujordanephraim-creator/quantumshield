@@ -182,6 +182,34 @@ RULES = [
         "rotate it, and load keys from a secrets manager or environment.",
     ),
     _rule(
+        "QS019",
+        "TLS certificate verification disabled",
+        "high",
+        "classical",
+        r"rejectUnauthorized['\"]?\s*[:=]\s*false\b|NODE_TLS_REJECT_UNAUTHORIZED['\"]?\s*[\]=:]+\s*['\"]?0\b"
+        r"|\bverify\s*=\s*False\b|ssl\.CERT_NONE\b|check_hostname\s*=\s*False\b|InsecureSkipVerify\s*:\s*true\b"
+        r"|CURLOPT_SSL_VERIFY(PEER|HOST)\s*,\s*(0|false)\b|_create_unverified_context\b|ALLOW_ALL_HOSTNAME_VERIFIER"
+        r"|\bcurl\b[^\n]*\s(-k|--insecure)\b|strict-ssl\s*[=:]?\s*false\b|danger_accept_invalid_certs\s*\(\s*true",
+        "With certificate checks turned off, anyone on the network path can impersonate the server and read or change the "
+        "traffic. Encryption without authentication gives no protection against an active attacker.",
+        "Turn verification back on. For private or self-signed servers, trust that specific CA bundle instead of "
+        "disabling checks, and keep any test-only override out of production code paths.",
+    ),
+    _rule(
+        "QS020",
+        "Hard-coded API key, token or credential",
+        "critical",
+        "classical",
+        r"\b(AKIA|ASIA)[0-9A-Z]{16}\b|\b(sk|rk|pk)_live_[0-9a-zA-Z]{16,}|\bgh[pousr]_[A-Za-z0-9]{36}\b|\bgithub_pat_\w{40,}"
+        r"|\bxox[baprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_\-]{35}\b|\bsk-(ant-|proj-)?[A-Za-z0-9_\-]{20,}|\b[a-z]{2,12}_live_[A-Za-z0-9]{16,}"
+        r"|(?P<name>api[_-]?key|apikey|secret|token|passw(or)?d|pwd|auth[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)[\w-]*['\"]?\s*[:=]\s*['\"](?P<val>[^'\"\s]{16,})['\"]"
+        r"|\b[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:(?P<pw>[^\s@'\"/]{4,})@",
+        "A credential written into the code is readable by everyone with repository access, stays in git history after "
+        "it is deleted, and is often copied into logs, builds and forks. It cannot be rotated without a code change.",
+        "Revoke and rotate the credential, remove it from the code and git history, and load it at runtime from a "
+        "secrets manager or environment variable. Give each key an expiry and the narrowest scope it needs.",
+    ),
+    _rule(
         "QS100",
         "Post-quantum algorithm referenced",
         "info",
