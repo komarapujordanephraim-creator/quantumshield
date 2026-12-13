@@ -31,6 +31,9 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--sarif", metavar="FILE", help="also write a SARIF 2.1.0 file for GitHub code scanning")
     scan.add_argument("--exclude", action="append", default=[], metavar="NAME",
                       help="directory name or relative path to skip (repeatable)")
+    scan.add_argument("--include-tests", action="store_true",
+                      help="also scan test files and fixtures (skipped by default: they often hold dummy keys "
+                           "and algorithm names on purpose)")
     scan.add_argument("--fail-on", choices=FAIL_CHOICES, default="high",
                       help="exit with code 1 if a finding at or above this severity exists "
                            "(default: high; use 'none' to never fail)")
@@ -56,7 +59,7 @@ def main(argv=None) -> int:
         print(f"error: path not found: {args.path}", file=sys.stderr)
         return 2
 
-    result = scan_path(args.path, exclude=args.exclude)
+    result = scan_path(args.path, exclude=args.exclude, include_tests=args.include_tests)
 
     if args.format == "json":
         print(json_report(result))
