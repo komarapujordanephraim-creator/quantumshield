@@ -317,7 +317,13 @@ class V04RuleTests(unittest.TestCase):
         self.assertIn("QS015", self.ids("#define MBEDTLS_ECP_DP_SECP256R1_ENABLED\n"))
 
     def test_committed_key_still_reported_in_comment_context(self):
-        self.assertIn("QS011", self.ids("# -----BEGIN RSA PRIVATE KEY-----\n"))
+        body = "# " + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" + "\n"
+        self.assertIn("QS011", self.ids("# -----BEGIN RSA PRIVATE KEY-----\n" + body))
+
+    def test_bare_private_key_marker_in_code_is_not_a_key(self):
+        # prefix checks, error messages and dummy fixtures carry no key data
+        self.assertNotIn("QS011", self.ids('if not k.startswith("-----BEGIN PRIVATE KEY-----"):\n    raise ValueError()\n'))
+        self.assertNotIn("QS011", self.ids('key = "-----BEGIN PRIVATE KEY-----\\nkey\\n-----END PRIVATE KEY-----"\n'))
 
     PEM_ED25519 = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA4ozyO8CexJ40WkpGIRUhiMsSEKwBQKotGPsOJo7Gvr0=\n-----END PUBLIC KEY-----\n'
     PEM_EC_CERT = '-----BEGIN CERTIFICATE-----\nMIIBdDCCARmgAwIBAgIUTYzowLc309oes1kMfmpVcr0xEPowCgYIKoZIzj0EAwIw\nDzENMAsGA1UEAwwEdGVzdDAeFw0yNjExMTQwNDA1MDZaFw0yNjExMTUwNDA1MDZa\nMA8xDTALBgNVBAMMBHRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQB0p9q\nB9lLStHbITO9eA3fb8PxGZaoBVAnva5ZMMBzs+mzTeVKwZCtJP6vcUPBk/dcHr/3\nDQhSV1QMORMy/Bnso1MwUTAdBgNVHQ4EFgQUwW3jY/n6iujMqWff/knh1wjuUggw\nHwYDVR0jBBgwFoAUwW3jY/n6iujMqWff/knh1wjuUggwDwYDVR0TAQH/BAUwAwEB\n/zAKBggqhkjOPQQDAgNJADBGAiEAvBRGznKMTsoHqHs68z80fBQG0/qyF0nntR20\nvsBkkjMCIQCISBnE//nUfHcvWNBBH0zEUWFjVESBRNGI//7g0kQkBA==\n-----END CERTIFICATE-----\n'
@@ -368,3 +374,52 @@ class SarifReportTests(unittest.TestCase):
             self.assertIn(res["level"], {"error", "warning", "note"})
             region = res["locations"][0]["physicalLocation"]["region"]
             self.assertGreaterEqual(region["startLine"], 1)
+
+
+class V06RuleTests(unittest.TestCase):
+    def ids(self, text, name="x.py"):
+        return {f.rule_id for f in scan_text(text, name)}
+
+    def test_tls_verification_disabled(self):
+        for line in ("requests.get(url, verify=False)\n",
+                     "const a = new https.Agent({ rejectUnauthorized: false });\n",
+                     "ctx.verify_mode = ssl.CERT_NONE\n",
+                     "tls.Config{InsecureSkipVerify: true}\n",
+                     "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'\n"):
+            self.assertIn("QS019", self.ids(line), line)
+
+    def test_tls_verification_enabled_is_clean(self):
+        for line in ("requests.get(url, verify=True)\n", "rejectUnauthorized: true\n",
+                     "# never set verify=False in production\n"):
+            self.assertNotIn("QS019", self.ids(line), line)
+
+    def test_hardcoded_secrets_are_found_and_masked(self):
+        cases = ('DEFAULT_KEY = "kels_live_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"\n',
+                 'api_key = "a8F3kq9ZpL2xV7mN4bR6tY1w"\n',
+                 'uri = "mongodb://admin:Sup3rS3cretPass@db.internal:27017/x"\n',
+                 'aws = "AKIAABCDEFGHIJKLMNOP"\n')
+        for line in cases:
+            found = [f for f in scan_text(line, "a.py") if f.rule_id == "QS020"]
+            self.assertTrue(found, line)
+            self.assertNotIn("9f8a7b6c5d4e3f2a1b0c", found[0].snippet)
+            self.assertNotIn("Sup3rS3cretPass", found[0].snippet)
+
+    def test_secret_placeholders_and_references_are_clean(self):
+        for line in ('api_key = "your-api-key-goes-here-123"\n',
+                     'api_key = os.environ["API_KEY_PRODUCTION_1"]\n',
+                     'uri = "mongodb://${USER}:${PASS}@host/db"\n',
+                     'token_name = "customer_session_token"\n',
+                     'secret_path = "/var/run/secrets/app1/key"\n'):
+            self.assertNotIn("QS020", self.ids(line), line)
+
+    def test_test_files_skipped_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "tests").mkdir()
+            Path(tmp, "tests", "test_x.py").write_text("hashlib.md5(b'')\n")
+            Path(tmp, "app.spec.ts").write_text("createHash('md5')\n")
+            Path(tmp, "app.py").write_text("hashlib.md5(b'')\n")
+            default = scan_path(tmp)
+            full = scan_path(tmp, include_tests=True)
+        self.assertEqual({f.file for f in default.findings}, {"app.py"})
+        self.assertEqual(default.test_files_skipped, 2)
+        self.assertEqual(len(full.findings), 3)
