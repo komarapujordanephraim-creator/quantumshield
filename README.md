@@ -30,6 +30,7 @@ python -m quantumshield scan path/to/your/project
 python -m quantumshield scan path/to/your/project --html report.html
 python -m quantumshield scan path/to/your/project --format json > report.json
 python -m quantumshield scan path/to/your/project --sarif results.sarif
+python -m quantumshield scan path/to/your/project --cbom cbom.json
 ```
 
 Optional install as a command:
@@ -69,6 +70,7 @@ Inputs: `path` (default `.`), `fail-on` (`critical`/`high`/`medium`/`low`/`none`
 | `--html FILE` | Write a standalone HTML report |
 | `--format json` | Print machine-readable JSON |
 | `--format sarif` / `--sarif FILE` | SARIF 2.1.0 for GitHub code scanning |
+| `--format cbom` / `--cbom FILE` | CycloneDX 1.6 CBOM (cryptographic bill of materials) |
 | `--exclude NAME` | Skip a directory or relative path (repeatable) |
 | `--include-tests` | Also scan test files and fixtures (skipped by default since v0.6: they often hold dummy keys on purpose) |
 | `--fail-on LEVEL` | Exit code 1 if a finding at this level or higher exists (`critical`, `high`, `medium`, `low`, `none`). Default `high` |
@@ -103,6 +105,18 @@ Suppress a line you have reviewed by adding `quantumshield: ignore` in a comment
 | QS017 | DES, 3DES, RC4, RC2, MD4, SHA-1, MD5 by name | medium | classical |
 | QS018 | Algorithm inside a PEM block (generic labels decoded) | high | quantum |
 | QS101 | Post-quantum OIDs, LMS / XMSS, ML_KEM-style names | info | pqc |
+
+### New in v0.7: CycloneDX 1.6 CBOM export
+
+Banks, regulators and enterprise buyers increasingly ask suppliers for a **CBOM** (cryptographic bill of materials) as the first step of post-quantum migration. `--cbom FILE` (or `--format cbom`) writes the scan as a CycloneDX 1.6 document:
+
+- One `cryptographic-asset` component per asset (RSA, ECC, Diffie-Hellman, DSA, JWT signing, AES-128, weak hashes and ciphers, legacy TLS, embedded keys, hard-coded credentials, post-quantum algorithms), with every file and line listed under `evidence.occurrences`.
+- `nistQuantumSecurityLevel` is `0` for algorithms a large quantum computer breaks, `1` for AES-128.
+- Crypto libraries from manifests and lockfiles become `library` components with a package URL (purl).
+- Hard-coded credentials and private keys are listed **by location only**; the secret value is never copied into the CBOM.
+- Details a rule cannot identify (exact key size, curve, mode) are left out rather than guessed, and findings that are not crypto assets (such as disabled TLS verification) are counted in the metadata so nothing is dropped silently.
+
+The output validates against the official CycloneDX 1.6 JSON schema (checked with `cyclonedx-python-lib` strict validation).
 
 ### New in v0.6
 - **QS019** flags disabled TLS certificate checks (`verify=False`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `ssl.CERT_NONE`, `NODE_TLS_REJECT_UNAUTHORIZED=0` and similar).
@@ -182,6 +196,7 @@ python -m unittest discover -s tests -t . -v
 - [ ] Per-language parsing (Python AST)
 - [x] v0.5 SARIF 2.1.0 output (GitHub code scanning)
 - [x] v0.5 A reusable GitHub Action (composite, uploads SARIF to code scanning)
+- [x] v0.7 CycloneDX 1.6 CBOM export
 
 ## Credits and license
 
