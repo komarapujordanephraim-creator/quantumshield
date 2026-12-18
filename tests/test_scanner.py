@@ -423,3 +423,57 @@ class V06RuleTests(unittest.TestCase):
         self.assertEqual({f.file for f in default.findings}, {"app.py"})
         self.assertEqual(default.test_files_skipped, 2)
         self.assertEqual(len(full.findings), 3)
+
+
+class CbomTests(unittest.TestCase):
+    def setUp(self):
+        from quantumshield.cbom import cbom_dict
+        self.cbom_dict = cbom_dict
+
+    def test_cbom_shape_and_grouping(self):
+        bom = self.cbom_dict(scan_path(str(SAMPLE)), serial="urn:uuid:00000000-0000-0000-0000-000000000000",
+                             timestamp="2026-01-01T00:00:00Z")
+        self.assertEqual(bom["bomFormat"], "CycloneDX")
+        self.assertEqual(bom["specVersion"], "1.6")
+        refs = {c["bom-ref"]: c for c in bom["components"]}
+        self.assertIn("crypto:rsa", refs)
+        rsa = refs["crypto:rsa"]
+        self.assertEqual(rsa["type"], "cryptographic-asset")
+        self.assertEqual(rsa["cryptoProperties"]["assetType"], "algorithm")
+        self.assertEqual(rsa["cryptoProperties"]["algorithmProperties"]["nistQuantumSecurityLevel"], 0)
+        locs = {(o["location"], o["line"]) for o in rsa["evidence"]["occurrences"]}
+        self.assertIn(("app.py", 5), locs)
+        self.assertIn(("server.js", 3), locs)
+        deps = bom["dependencies"][0]
+        self.assertEqual(set(deps["dependsOn"]), set(refs))
+
+    def test_cbom_never_copies_secret_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "settings.py").write_text('API_KEY = "q7Rz9f8e7d6c5b4a39281706f5e4d3c2b1a0"\n')
+            bom = self.cbom_dict(scan_path(tmp))
+            text = json.dumps(bom)
+            self.assertNotIn("9f8e7d6c5b4a", text)
+            types = {c["cryptoProperties"]["relatedCryptoMaterialProperties"]["type"]
+                     for c in bom["components"] if c["type"] == "cryptographic-asset"
+                     and c["cryptoProperties"]["assetType"] == "related-crypto-material"}
+            self.assertIn("credential", types)
+
+    def test_cbom_counts_findings_left_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "client.py").write_text("import requests\nrequests.get(url, verify=False)\n")
+            bom = self.cbom_dict(scan_path(tmp))
+            props = {p["name"]: p["value"] for p in bom["metadata"]["properties"]}
+            self.assertEqual(props.get("quantumshield:findings-not-in-cbom"), "QS019=1")
+
+    def test_cli_writes_cbom_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "bom.json")
+            code, _, err = run_cli(["scan", str(SAMPLE), "--cbom", str(out), "--fail-on", "none"])
+            self.assertEqual(code, 0)
+            self.assertIn("CBOM written", err)
+            self.assertEqual(json.loads(out.read_text())["specVersion"], "1.6")
+
+    def test_scoped_npm_purl(self):
+        from quantumshield.cbom import _purl_name
+        self.assertEqual(_purl_name("@noble/curves"), "%40noble/curves")
+        self.assertEqual(_purl_name("org.example:lib"), "org.example/lib")
