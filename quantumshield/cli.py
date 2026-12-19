@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .cbom import cbom_report
+from .inventory import inventory_path
 from .report import html_report, json_report, sarif_report, text_report
 from .rules import SEVERITY_ORDER
 from .scanner import scan_path
@@ -50,6 +51,10 @@ def _should_fail(result, threshold: str) -> bool:
     return any(SEVERITY_ORDER[f.severity] >= limit for f in result.findings)
 
 
+def _inventory(args):
+    return inventory_path(args.path, exclude=args.exclude, include_tests=args.include_tests)
+
+
 def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -69,7 +74,7 @@ def main(argv=None) -> int:
     elif args.format == "sarif":
         print(sarif_report(result))
     elif args.format == "cbom":
-        print(cbom_report(result))
+        print(cbom_report(result, _inventory(args)))
     else:
         use_color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
         sys.stdout.write(text_report(result, color=use_color))
@@ -83,7 +88,7 @@ def main(argv=None) -> int:
         print(f"SARIF report written to {args.sarif}", file=sys.stderr)
 
     if args.cbom:
-        Path(args.cbom).write_text(cbom_report(result), encoding="utf-8")
+        Path(args.cbom).write_text(cbom_report(result, _inventory(args)), encoding="utf-8")
         print(f"CBOM written to {args.cbom}", file=sys.stderr)
 
     return 1 if _should_fail(result, args.fail_on) else 0

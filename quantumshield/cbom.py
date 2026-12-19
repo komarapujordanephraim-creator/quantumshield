@@ -59,6 +59,12 @@ _ASSETS: Dict[str, dict] = {
                        material_type="credential", quantum_vulnerable=False),
     "pqc": dict(kind="algorithm", name="Post-quantum algorithm referenced (ML-KEM, ML-DSA, SLH-DSA or similar)",
                 primitive="other", quantum_vulnerable=False),
+    # Inventory-only assets (not findings): recorded so the CBOM lists all crypto in use.
+    "sha2-family": dict(kind="algorithm", name="SHA-2 / SHA-3 / BLAKE2 hash", primitive="hash",
+                        quantum_vulnerable=False),
+    "hmac": dict(kind="algorithm", name="HMAC", primitive="mac", quantum_vulnerable=False),
+    "csprng": dict(kind="algorithm", name="Cryptographically secure random number generator",
+                   primitive="drbg", quantum_vulnerable=False),
 }
 
 _RULE_TO_ASSET = {
@@ -122,19 +128,20 @@ def _props(pairs) -> List[dict]:
     return [{"name": n, "value": str(v)} for n, v in pairs if v is not None and v != ""]
 
 
-def _crypto_component(key: str, findings) -> dict:
+def _crypto_component(key: str, findings, inventory=()) -> dict:
     spec = _ASSETS[key]
     rule_ids = sorted({f.rule_id for f in findings})
     comp = {
         "type": "cryptographic-asset",
         "bom-ref": f"crypto:{key}",
         "name": spec["name"],
-        "evidence": {"occurrences": _occurrences(findings)},
+        "evidence": {"occurrences": _occurrences(list(findings) + list(inventory))},
         "properties": _props([
             ("quantumshield:rule-ids", ",".join(rule_ids)),
-            ("quantumshield:severity", _worst([f.severity for f in findings])),
+            ("quantumshield:severity", _worst([f.severity for f in findings]) if findings else None),
+            ("quantumshield:source", "finding" if findings else "inventory"),
             ("quantumshield:quantum-vulnerable", str(spec["quantum_vulnerable"]).lower()),
-            ("quantumshield:occurrence-count", len(findings)),
+            ("quantumshield:occurrence-count", len(findings) + len(inventory)),
         ]),
     }
     if spec["kind"] == "algorithm":
@@ -175,8 +182,13 @@ def _library_component(rule, findings) -> dict:
     return comp
 
 
-def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optional[str] = None) -> dict:
-    """Return the scan as a CycloneDX 1.6 CBOM dictionary."""
+def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optional[str] = None,
+              inventory: Optional[list] = None) -> dict:
+    """Return the scan as a CycloneDX 1.6 CBOM dictionary.
+
+    ``inventory`` is an optional list of InventoryItem (see inventory.py) for
+    primitives that are not findings, such as SHA-256, HMAC and CSPRNG use.
+    """
     groups: Dict[str, list] = {}
     dep_groups: Dict[str, list] = {}
     skipped: Dict[str, int] = {}
@@ -190,7 +202,12 @@ def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optio
         else:
             skipped[f.rule_id] = skipped.get(f.rule_id, 0) + 1
 
-    components = [_crypto_component(k, groups[k]) for k in _ASSETS if k in groups]
+    inv_groups: Dict[str, list] = {}
+    for item in inventory or []:
+        inv_groups.setdefault(item.asset, []).append(item)
+
+    components = [_crypto_component(k, groups.get(k, []), inv_groups.get(k, []))
+                  for k in _ASSETS if k in groups or k in inv_groups]
     components += [_library_component(dep_rules[r], dep_groups[r]) for r in sorted(dep_groups)]
 
     vulnerable = sum(1 for c in components
@@ -231,6 +248,6 @@ def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optio
     }
 
 
-def cbom_report(result: ScanResult) -> str:
+def cbom_report(result: ScanResult, inventory: Optional[list] = None) -> str:
     """Return the scan as CycloneDX 1.6 CBOM JSON text."""
-    return json.dumps(cbom_dict(result), indent=2)
+    return json.dumps(cbom_dict(result, inventory=inventory), indent=2)

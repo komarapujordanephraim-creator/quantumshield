@@ -283,7 +283,7 @@ RULES = [
         "medium",
         "classical",
         r"\b3DES\b|DES[-_]?EDE|TripleDES|DESede|(?<![A-Za-z0-9])DES[-_](CBC|ECB)|\bRC4\b|ARCFOUR|(?<![A-Za-z0-9])RC2(?![A-Za-z0-9])|\bMD4\b"
-        r"|\bSHA-?1\b|SHA1(?=with|_|\b)|_SHA\b|\bMD5\b|_MD5\b",
+        r"|\bSHA-?1\b|SHA1(?=with|_|\b)|(?-i:[A-Z0-9]_SHA)\b|\bMD5\b|(?-i:_MD5)\b",
         "These algorithms are broken or disallowed today, without any quantum computer.",
         "Use AES-GCM or ChaCha20-Poly1305, and SHA-256 or stronger.",
     ),
