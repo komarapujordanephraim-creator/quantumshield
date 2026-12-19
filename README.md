@@ -118,6 +118,8 @@ Banks, regulators and enterprise buyers increasingly ask suppliers for a **CBOM*
 
 The output validates against the official CycloneDX 1.6 JSON schema (checked with `cyclonedx-python-lib` strict validation).
 
+**v0.7.1:** the CBOM now also lists crypto that is used but not risky, so it is a complete inventory rather than a list of problems: SHA-2 / SHA-3 / BLAKE2 hashes, HMAC and secure random number generators (`hashlib.sha256`, `hmac.new`, `secrets.token_bytes`, `crypto.randomBytes` and similar). Only API calls are matched, not words in strings or comments, and these entries are marked `quantumshield:source = inventory` with no severity. They do not appear as findings in the text, HTML or SARIF reports. Also fixed: QS017 no longer treats lowercase keys such as `"head_sha"` (git commit ids) as SHA-1 cipher suites.
+
 ### New in v0.6
 - **QS019** flags disabled TLS certificate checks (`verify=False`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `ssl.CERT_NONE`, `NODE_TLS_REJECT_UNAUTHORIZED=0` and similar).
 - **QS020** flags hard-coded credentials: known token formats, `api_key = "..."` style assignments and connection strings with a password. Placeholders and environment references are ignored, and the value is masked in every report.
