@@ -477,3 +477,34 @@ class CbomTests(unittest.TestCase):
         from quantumshield.cbom import _purl_name
         self.assertEqual(_purl_name("@noble/curves"), "%40noble/curves")
         self.assertEqual(_purl_name("org.example:lib"), "org.example/lib")
+
+
+class InventoryAndQS017Tests(unittest.TestCase):
+    def test_qs017_ignores_lowercase_sha_keys(self):
+        ids = {f.rule_id for f in scan_text('"head_sha": "477c2b7d2db9888ec355b65732ca5ab602739597",\n', "e.json")}
+        self.assertNotIn("QS017", ids)
+        ids = {f.rule_id for f in scan_text('cipher = "TLS_RSA_WITH_AES_128_CBC_SHA"\n', "tls.py")}
+        self.assertIn("QS017", ids)
+
+    def test_inventory_finds_api_calls_not_words(self):
+        from quantumshield.inventory import inventory_text
+        text = ("import hashlib, hmac, secrets\n"
+                "d = hashlib.sha256(b'x').hexdigest()\n"
+                "m = hmac.new(k, msg, hashlib.sha512).digest()\n"
+                "key = secrets.token_bytes(32)\n"
+                "err = 'digest must be a 64-char lowercase hex sha256'\n"
+                "# hashlib.sha256 in a comment\n")
+        got = {(i.asset, i.line) for i in inventory_text(text, "a.py")}
+        self.assertEqual(got, {("sha2-family", 2), ("hmac", 3), ("sha2-family", 3), ("csprng", 4)})
+
+    def test_cbom_lists_inventory_without_severity(self):
+        from quantumshield.cbom import cbom_dict
+        from quantumshield.inventory import inventory_path
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "chain.py").write_text("import hashlib\nh = hashlib.sha256(b'x').hexdigest()\n")
+            bom = cbom_dict(scan_path(tmp), inventory=inventory_path(tmp))
+            comp = {c["bom-ref"]: c for c in bom["components"]}["crypto:sha2-family"]
+            props = {p["name"]: p["value"] for p in comp["properties"]}
+            self.assertEqual(props["quantumshield:source"], "inventory")
+            self.assertNotIn("quantumshield:severity", props)
+            self.assertEqual(comp["evidence"]["occurrences"], [{"location": "chain.py", "line": 2}])
