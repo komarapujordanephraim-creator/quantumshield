@@ -9,6 +9,8 @@ Mapping notes (be honest about the limits):
 
 * Findings are grouped into one component per asset, with every place it was
   found listed under ``evidence.occurrences``.
+* Where algorithms.py can name the exact algorithm (SHA-512, AES-256-GCM), the
+  component carries that name. Otherwise it keeps the family name.
 * Values come from pattern matching, so key sizes, curves and modes are only
   recorded when the rule itself identifies them. Unknown details are left out
   rather than guessed.
@@ -19,11 +21,13 @@ Mapping notes (be honest about the limits):
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from . import __version__
+from .algorithms import describe
 from .rules import SEVERITY_ORDER
 from .scanner import ScanResult
 
@@ -160,12 +164,47 @@ def _crypto_component(key: str, findings, inventory=()) -> dict:
     return comp
 
 
+def _exact_component(name: str, uses, findings) -> dict:
+    """One component for an exactly named algorithm, with the findings it explains."""
+    spec = describe(name)
+    comp = {
+        "type": "cryptographic-asset",
+        "bom-ref": f"algorithm:{name.lower()}",
+        "name": name,
+        "evidence": {"occurrences": _occurrences(uses)},
+        "properties": _props([
+            ("quantumshield:rule-ids", ",".join(sorted({f.rule_id for f in findings}))),
+            ("quantumshield:severity", _worst([f.severity for f in findings]) if findings else None),
+            ("quantumshield:source", "finding" if findings else "inventory"),
+            ("quantumshield:evidence", ",".join(sorted({u.evidence for u in uses}))),
+            ("quantumshield:quantum-vulnerable", str(spec["quantum_vulnerable"]).lower()),
+            ("quantumshield:occurrence-count", len(_occurrences(uses))),
+        ]),
+    }
+    if spec["kind"] == "protocol":
+        comp["cryptoProperties"] = {"assetType": "protocol",
+                                    "protocolProperties": {"type": "tls", "version": spec["version"]}}
+        return comp
+    algo = {"primitive": spec["primitive"]}
+    if spec.get("param"):
+        algo["parameterSetIdentifier"] = spec["param"]
+    if spec.get("nist_level") is not None:
+        algo["nistQuantumSecurityLevel"] = spec["nist_level"]
+    comp["cryptoProperties"] = {"assetType": "algorithm", "algorithmProperties": algo}
+    return comp
+
+
 def _library_component(rule, findings) -> dict:
     purl_type = _PURL_TYPE.get(str(rule.ecosystem).lower())
+    name = rule.package
+    if purl_type == "maven" and findings:
+        # The rule knows the artifact prefix (bcprov); the manifest has the full name (bcprov-jdk18on).
+        m = re.search(rf"{re.escape(name)}[\w.-]*", findings[0].snippet)
+        name = m.group(0) if m else name
     comp = {
         "type": "library",
         "bom-ref": f"lib:{rule.ecosystem}:{rule.package}",
-        "name": rule.package,
+        "name": name,
         "evidence": {"occurrences": _occurrences(findings)},
         "properties": _props([
             ("quantumshield:rule-ids", ",".join(sorted({f.rule_id for f in findings}))),
@@ -183,11 +222,14 @@ def _library_component(rule, findings) -> dict:
 
 
 def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optional[str] = None,
-              inventory: Optional[list] = None) -> dict:
+              inventory: Optional[list] = None, algorithms: Optional[list] = None) -> dict:
     """Return the scan as a CycloneDX 1.6 CBOM dictionary.
 
     ``inventory`` is an optional list of InventoryItem (see inventory.py) for
     primitives that are not findings, such as SHA-256, HMAC and CSPRNG use.
+    ``algorithms`` is an optional list of AlgorithmUse (see algorithms.py). A
+    finding or inventory item on a line whose algorithm is known by name moves
+    from the family component to the component with the exact name.
     """
     groups: Dict[str, list] = {}
     dep_groups: Dict[str, list] = {}
@@ -206,7 +248,30 @@ def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optio
     for item in inventory or []:
         inv_groups.setdefault(item.asset, []).append(item)
 
-    components = [_crypto_component(k, groups.get(k, []), inv_groups.get(k, []))
+    by_name: Dict[str, list] = {}
+    explained: Dict[tuple, set] = {}
+    for use in algorithms or []:
+        by_name.setdefault(use.name, []).append(use)
+        for family in describe(use.name)["families"]:
+            explained.setdefault((family, use.file, use.line), set()).add(use.name)
+    exact_findings: Dict[str, list] = {}
+    for grouped in (groups, inv_groups):
+        for family in list(grouped):
+            left = []
+            for item in grouped[family]:
+                names = explained.get((family, item.file, item.line))
+                if not names:
+                    left.append(item)
+                elif grouped is groups:
+                    for name in names:
+                        exact_findings.setdefault(name, []).append(item)
+            if left:
+                grouped[family] = left
+            else:
+                del grouped[family]
+
+    components = [_exact_component(n, by_name[n], exact_findings.get(n, [])) for n in sorted(by_name)]
+    components += [_crypto_component(k, groups.get(k, []), inv_groups.get(k, []))
                   for k in _ASSETS if k in groups or k in inv_groups]
     components += [_library_component(dep_rules[r], dep_groups[r]) for r in sorted(dep_groups)]
 
@@ -248,6 +313,6 @@ def cbom_dict(result: ScanResult, serial: Optional[str] = None, timestamp: Optio
     }
 
 
-def cbom_report(result: ScanResult, inventory: Optional[list] = None) -> str:
+def cbom_report(result: ScanResult, inventory: Optional[list] = None, algorithms: Optional[list] = None) -> str:
     """Return the scan as CycloneDX 1.6 CBOM JSON text."""
-    return json.dumps(cbom_dict(result, inventory=inventory), indent=2)
+    return json.dumps(cbom_dict(result, inventory=inventory, algorithms=algorithms), indent=2)

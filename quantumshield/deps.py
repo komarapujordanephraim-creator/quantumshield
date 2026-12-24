@@ -41,6 +41,7 @@ MANIFESTS: Dict[str, str] = {
     "build.gradle.kts": "maven",
     "gemfile": "rubygems",
     "composer.json": "composer",
+    "cmakelists.txt": "cmake",
 }
 
 MANIFEST_FILENAMES = set(MANIFESTS)
@@ -139,6 +140,8 @@ DEP_RULES: List[DepRule] = [
     _d("QSD502", "rubygems", "rbnacl", "Crypto gem: rbnacl", "low", "dependency",
        "libsodium bindings: Curve25519 key exchange and Ed25519 signatures are both broken by Shor's algorithm."),
     _d("QSD601", "composer", "phpseclib/phpseclib", "Crypto library: phpseclib", "low", "dependency", _GENERAL_WHY),
+    # ---- CMake --------------------------------------------------------
+    _d("QSD701", "cmake", "OpenSSL", "Crypto library: OpenSSL (CMake)", "low", "dependency", _GENERAL_WHY),
     _d("QSD602", "composer", "firebase/php-jwt", "JWT library: firebase/php-jwt", "low", "dependency",
        "JWTs signed with RS256/ES256 use RSA or ECDSA signatures."),
 ]
@@ -157,6 +160,8 @@ def _compile(rule: DepRule) -> "re.Pattern[str]":
         pat = rf"^\s*({name})\s*=|\[dependencies\.({name})\]"
     elif rule.ecosystem == "maven":
         pat = rf"(?i)({name})[\w.-]*(?=[<:'\"])"
+    elif rule.ecosystem == "cmake":
+        pat = rf"(?i)\bfind_package\s*\(\s*({name})\b"
     else:  # rubygems
         pat = rf"^\s*gem\s+[\"']({name})[\"']"
     return re.compile(pat, re.MULTILINE)

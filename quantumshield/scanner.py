@@ -24,12 +24,12 @@ TEXT_EXTENSIONS = {
     ".py", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".java", ".kt",
     ".go", ".rb", ".php", ".cs", ".c", ".h", ".cpp", ".hpp", ".rs", ".swift",
     ".sh", ".bash", ".yml", ".yaml", ".json", ".toml", ".ini", ".conf",
-    ".cfg", ".env", ".tf", ".pem", ".key", ".txt", ".properties", ".xml",
+    ".cfg", ".env", ".tf", ".pem", ".key", ".crt", ".cer", ".txt", ".properties", ".xml",
     ".gradle", ".dockerfile",
 }
 
 TEXT_FILENAMES = {
-    "dockerfile", "makefile", ".env", "nginx.conf",
+    "dockerfile", "makefile", ".env", "nginx.conf", "sshd_config", "ssh_config",
     "authorized_keys", "known_hosts", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
 }
 
