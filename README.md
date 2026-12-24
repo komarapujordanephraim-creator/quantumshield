@@ -106,6 +106,22 @@ Suppress a line you have reviewed by adding `quantumshield: ignore` in a comment
 | QS018 | Algorithm inside a PEM block (generic labels decoded) | high | quantum |
 | QS101 | Post-quantum OIDs, LMS / XMSS, ML_KEM-style names | info | pqc |
 
+### New in v0.8: exact algorithm names in the CBOM
+
+The CBOM now names the specific algorithm where the code shows it: `SHA-512` instead of "SHA-2 / SHA-3 / BLAKE2 hash", `AES-256-GCM`, `RSA-2048`, `ECDSA-P256`, `TLSv1.2`, `ML-KEM-768`. Each entry says what it is based on (`quantumshield:evidence`):
+
+| Evidence | Meaning |
+|---|---|
+| `api-call` | A call into a crypto API (`hashlib.sha512(...)`, `Cipher.getInstance("...")`, `EVP_aes_256_gcm()`) |
+| `constant` | A crypto call whose argument is a constant with one value in the project, also across files |
+| `named-value` | A string or setting that is an algorithm name and nothing else. This includes lists of supported algorithms, so it means "known to this code", not proof of use |
+| `pem` | RSA size or curve read from a key or certificate |
+
+- A detail the code does not show is left out: `AES/GCM/NoPadding` is listed as `AES-GCM`, and `key_size=bits` as `RSA`. Where no exact name can be read, the family entry stays, so nothing is dropped.
+- Findings, severities and exit codes work as before. New files are read: `.crt`, `.cer`, `sshd_config`, `ssh_config`, and `find_package(OpenSSL)` in `CMakeLists.txt`. A project that has these can show new findings.
+- **If you read the CBOM with a script:** component names and `bom-ref` values changed from families (`crypto:weak-hash`) to exact names (`algorithm:md5`) where one is known.
+- Test results and their limits: [bench/cbom-index/RESULTS.md](bench/cbom-index/RESULTS.md).
+
 ### New in v0.7: CycloneDX 1.6 CBOM export
 
 Banks, regulators and enterprise buyers increasingly ask suppliers for a **CBOM** (cryptographic bill of materials) as the first step of post-quantum migration. `--cbom FILE` (or `--format cbom`) writes the scan as a CycloneDX 1.6 document:
@@ -114,7 +130,7 @@ Banks, regulators and enterprise buyers increasingly ask suppliers for a **CBOM*
 - `nistQuantumSecurityLevel` is `0` for algorithms a large quantum computer breaks, `1` for AES-128.
 - Crypto libraries from manifests and lockfiles become `library` components with a package URL (purl).
 - Hard-coded credentials and private keys are listed **by location only**; the secret value is never copied into the CBOM.
-- Details a rule cannot identify (exact key size, curve, mode) are left out rather than guessed, and findings that are not crypto assets (such as disabled TLS verification) are counted in the metadata so nothing is dropped silently.
+- Details that cannot be identified (key size, curve, mode) are left out rather than guessed, and findings that are not crypto assets (such as disabled TLS verification) are counted in the metadata so nothing is dropped silently.
 
 The output validates against the official CycloneDX 1.6 JSON schema (checked with `cyclonedx-python-lib` strict validation).
 
@@ -199,6 +215,7 @@ python -m unittest discover -s tests -t . -v
 - [x] v0.5 SARIF 2.1.0 output (GitHub code scanning)
 - [x] v0.5 A reusable GitHub Action (composite, uploads SARIF to code scanning)
 - [x] v0.7 CycloneDX 1.6 CBOM export
+- [x] v0.8 Exact algorithm names in the CBOM
 
 ## Credits and license
 
